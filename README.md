@@ -161,7 +161,7 @@ If you know of an earlier find that we missed, please tell us.
 | `src/passwords.h`, `src/replay.h`, `src/job.h` | password fuzzer; replay and trace; the file between Python and C++ |
 | `tests/` | small games of our own with planted bugs, with the bugs fixed, and with traps for the core |
 | `third_party/` | rob and multitap as git submodules, at fixed commits and unchanged |
-| `patches/` | our fixes to multitap's core; `make` applies it to a copy in `build/` |
+| `patches/` | our fixes to multitap's core; `make` applies them to a copy in `build/` |
 
 If you cloned without `--recursive`: `git submodule update --init`.
 
