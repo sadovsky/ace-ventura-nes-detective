@@ -123,9 +123,10 @@ def stack_normal(g):
 
 def doubts(g):
     def doubt(quiet=0, jumps=(), **changes):
-        return bool(tables.doubt({'kind': 'romdata', 'from': '1e6d8', 'fpc': 'e6d8', 'jams': 0, 'undoc': 0, **changes}, quiet, jumps))
+        return bool(tables.doubt({'kind': 'romdata', 'from': '1e6d8', 'fpc': 'e6d8', 'op': '60', 'jams': 0, 'undoc': 0, **changes}, quiet, jumps))
     g.check('a harmless jump to unknown ROM is doubted', doubt())
     g.check('not if the CPU stopped or undocumented opcodes ran', not doubt(jams=1) and not doubt(undoc=1))
+    g.check('not if it is a JMP ()', not doubt(op='6c'))
     g.check('not if the jump comes from RAM', not doubt(**{'from': '1007f00', 'fpc': '7f00'}))
     g.check('not near a table jump with an unchecked index', not doubt(jumps=[0xe6d0]) and doubt(jumps=[0xe600]))
     g.check('a wrapped stack only if it also wraps without presses', not doubt(kind='stack') and doubt(kind='stack', quiet=5)

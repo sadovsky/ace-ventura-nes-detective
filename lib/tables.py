@@ -89,7 +89,8 @@ def doubt(hit, quiet_wraps, jumps):
     if hit['kind'] == 'stack' and quiet_wraps:
         return 'the stack of this game also wraps when nobody presses anything'
     from_rom = int(hit['from'], 16) >> 24 == 0
-    if hit['kind'] == 'romdata' and from_rom and all(abs(int(hit['fpc'], 16) - j) > 16 for j in jumps):
+    # JMP (ptr) stays: in several games the jump behind a real find also has harmless targets.
+    if hit['kind'] == 'romdata' and from_rom and hit['op'] != '6c' and all(abs(int(hit['fpc'], 16) - j) > 16 for j in jumps):
         return "nothing bad follows: most likely the game's own code, which the listing does not know"
     return None
 
