@@ -107,6 +107,24 @@ def jsr_bug(g):
     g.check('the same game with a jump to RAM where the JSR really goes is reported', 'goes to RAM $0300' in out, out)
 
 
+# ---- the core: a branch into another page reads the old page with the new low byte (patches/neshawk-3-cpu-dummy-reads.patch)
+
+def branch_to_ram(g, version):
+    out = g.detective('scan', 'branch-' + version, *SCAN, '--no-cart-ram')
+    hits = g.hits('branch-' + version)
+    return '"tpc":"7fcd"' in hits, '"to":"1000300"' in hits, out
+
+
+def branch_fixed(g):
+    there, ram, out = branch_to_ram(g, 'fixed')
+    g.check('no false jump to RAM after a branch to where nothing answers', there and not ram, out)
+
+
+def branch_bug(g):
+    there, ram, out = branch_to_ram(g, 'bug')
+    g.check('the same game with a jump to RAM where that byte really leads is reported', there and ram, out)
+
+
 # ---- probable false alarms
 
 def stack_real(g):
@@ -184,7 +202,7 @@ def password_fixed(g):
 
 def main():
     jobs = int(os.environ.get('JOBS') or min(os.cpu_count() or 1, 6))
-    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, stack_real, stack_normal, doubts, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
+    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, branch_fixed, branch_bug, stack_real, stack_normal, doubts, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
              password_bug, password_fixed]
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(jobs) as pool:
         make_roms.main(tmp)

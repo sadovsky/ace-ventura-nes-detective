@@ -1,0 +1,30 @@
+multitap: start like NesHawk
+
+The picture starts one PPU dot earlier and the first DMC timer is 1020 cycles, as in NesHawk.
+Without this, code that depends on the exact cycle drifts away from NesHawk after some frames.
+g_old_power = true (./detective ... --old-start) brings the old start back.
+
+Applies to multitap 3e1d42429752e7edb67941a6586e3a33f6d99f6b after the patches before it.
+
+--- a/core.h
++++ b/core.h
+@@ -557,6 +557,8 @@
+ MT_COLD void ppu_power(Nes& n);
+ MT_COLD void ppu_reset(Nes& n);
+ 
++inline bool g_old_power = false;  // true = the start state of multitap
++
+ // Power-on. The caller has zeroed the State and both RAMs.
+ MT_COLD void nes_power(Nes& n) {
+     Cpu& c = n.s->cpu;
+@@ -564,6 +566,10 @@
+     c.p = FI;
+     ppu_power(n);
+     apu_reset(n, false);
++    if (!g_old_power) {  // NesHawk's start: the picture one dot earlier, first DMC timer 1020
++        n.s->ppu.line_start -= 1;
++        n.s->apu.dmc_next = 1020;
++    }
+     mapper_init(n);
+     ppu_schedule(n);
+     start_cpu(n);

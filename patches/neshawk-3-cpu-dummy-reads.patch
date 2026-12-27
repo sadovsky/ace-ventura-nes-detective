@@ -1,0 +1,53 @@
+multitap: dummy reads of RTS, RTI, PLA, PLP and of branches
+
+The cycle that moves the stack pointer reads the stack, RTS then reads the address it
+returns to, and a branch into another page reads the old page with the new low byte. The core
+read the program counter each time. It matters when code runs where nothing answers, because
+the CPU then executes the last value on the bus (BizHawk 2.11.1, Execute.cs).
+
+Applies to multitap 3e1d42429752e7edb67941a6586e3a33f6d99f6b after the patches before it. Test: tests/branch.s.
+
+--- a/core.h
++++ b/core.h
+@@ -259,6 +259,7 @@
+ // ------------------------------------------------------------------- CPU
+ 
+ MT void dummy(Nes& n, Cpu& c) { rd(n, c, c.pc); }
++MT void dummy_stack(Nes& n, Cpu& c) { rd(n, c, 0x100 | c.sp); }  // the cycle that moves S reads the stack
+ MT void push(Nes& n, Cpu& c, u8 v) { wr(n, c, 0x100 | c.sp--, v); }
+ MT u8 pop(Nes& n, Cpu& c) { return rd(n, c, 0x100 | ++c.sp); }
+ MT void nz(Cpu& c, u8 v) { c.p = (c.p & ~(FN | FZ)) | (v & FN) | (v == 0 ? FZ : 0); }
+@@ -463,17 +464,18 @@
+         case O_SED: c.p |= FD; break;
+         case O_PHA: push(n, c, c.a); break;
+         case O_PHP: push(n, c, c.p | FB | FR); break;
+-        case O_PLA: dummy(n, c); c.a = pop(n, c); nz(c, c.a); break;
+-        case O_PLP: dummy(n, c); c.p = pop(n, c) & ~(FB | FR); break;
++        case O_PLA: dummy_stack(n, c); c.a = pop(n, c); nz(c, c.a); break;
++        case O_PLP: dummy_stack(n, c); c.p = pop(n, c) & ~(FB | FR); break;
+         case O_RTS: {
++            dummy_stack(n, c);
+             u16 lo = pop(n, c);
+             u16 hi = pop(n, c);
+-            dummy(n, c);
+-            dummy(n, c);
+-            c.pc = (lo | hi << 8) + 1;
++            c.pc = lo | hi << 8;
++            dummy(n, c);   // reads the popped address, then steps past it
++            c.pc++;
+         } break;
+         case O_RTI: {
+-            dummy(n, c);
++            dummy_stack(n, c);
+             c.p = pop(n, c) & ~(FB | FR);
+             u16 lo = pop(n, c);
+             u16 hi = pop(n, c);
+@@ -521,7 +523,7 @@
+                 dummy(n, c);
+                 if (late_nmi) c.prev_need_nmi = 0;
+                 u16 t = c.pc + (int8_t)v;
+-                if ((c.pc ^ t) & 0xFF00) dummy(n, c);
++                if ((c.pc ^ t) & 0xFF00) rd(n, c, (c.pc & 0xFF00) | (t & 0xFF));  // the old page with the new low byte
+                 c.pc = t;
+             }
+         } break;

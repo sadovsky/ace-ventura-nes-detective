@@ -1,0 +1,21 @@
+multitap: a taken branch delays an NMI that arrives on its last cycle
+
+A taken branch that stays in its page looks for interrupts one cycle early, so one that
+arrives on its last cycle is served one instruction later. The core did this for IRQs only.
+NesHawk does it for both (BizHawk 2.11.1, Execute.cs, RelBranch_Stage3). Games that wait for
+the NMI in a short loop meet this case all the time.
+
+Applies to multitap 3e1d42429752e7edb67941a6586e3a33f6d99f6b after the patches before it.
+
+--- a/core.h
++++ b/core.h
+@@ -517,7 +517,9 @@
+                 // A taken branch that stays in its page delays an interrupt
+                 // that arrived on its last cycle.
+                 if (c.run_irq && !c.prev_run_irq) c.run_irq = 0;
++                bool late_nmi = c.need_nmi && !c.prev_need_nmi;
+                 dummy(n, c);
++                if (late_nmi) c.prev_need_nmi = 0;
+                 u16 t = c.pc + (int8_t)v;
+                 if ((c.pc ^ t) & 0xFF00) dummy(n, c);
+                 c.pc = t;

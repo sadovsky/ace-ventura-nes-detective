@@ -134,7 +134,7 @@ def cmd_scan(a):
     game = open_game(a)
     game.make_listing(a.listing_frames, a.labels)
     game.load_listing()
-    job = game.write_job(a.script, a.movie, not a.no_cart_ram)
+    job = game.write_job(a.script, a.movie, not a.no_cart_ram, a.old_start)
     shutil.rmtree(game.file('pads'))
     os.makedirs(game.file('pads'))
     print(f'scan: {a.frames:,} frames, seed {a.seed} ...', flush=True)
@@ -224,7 +224,7 @@ def cmd_passwords(a):
     game = open_game(a)
     game.make_listing(a.listing_frames, a.labels)
     game.load_listing()
-    job = game.write_job(a.script, a.movie, not a.no_cart_ram)
+    job = game.write_job(a.script, a.movie, not a.no_cart_ram, a.old_start)
     with open(game.file('password.entries'), 'w') as f:
         for x in a.check:
             o = game.offset(x)
@@ -267,6 +267,7 @@ def main():
         s.add_argument('--seed', type=int, default=7, help='the same seed and frames give the same result (default 7)')
         s.add_argument('--script', action='append', default=[], help='a rob input script that shows the way into the game (repeatable)')
         s.add_argument('--no-cart-ram', action='store_true', help='nothing answers at $6000-$7FFF, for cartridges without RAM there')
+        s.add_argument('--old-start', action='store_true', help="start the console as multitap does, not as NesHawk")
         s.add_argument('--movie', action='append', default=[], help='an .fm2 or .bk2 movie of ordinary play (repeatable)')
 
     s = command('scan', cmd_scan, 'listing, scan, ranked hits')

@@ -121,7 +121,8 @@ The scanner is one part of the work. The whole flow:
 
 - **Silence proves nothing.** Random play sees a small part of a game. A game without hits is not a game without bugs.
 - **A hit is only a lead until an accurate emulator confirms it.** The scanner's core is fast but not perfect: in short runs, multitap's own comparison with Mesen finds differences in about one game in seven. We have been fooled ourselves: in Rampart, the core delivered a scanline interrupt of the MMC3 board at the end of the picture instead of near the top, and a convincing hit followed that does not exist in the real game. Only the check in an accurate emulator showed it. That cause is fixed here (`patches/`, with a test), but some MMC3 interrupts still come at a slightly different time than in NesHawk. The timing can also be off by some frames, so a movie may need a small shift.
-- **Games with sampled sound (DMC) can drift.** The sound hardware stops the CPU to fetch samples, and the core does not always place that stop as NesHawk does. After a while RAM can differ, and with it the bytes a wild jump lands on. Replay every such hit in NesHawk (BizHawk).
+- **The core follows NesHawk closely, but not always.** `patches/` has our corrections; the four `neshawk` ones follow NesHawk's source. We compared RAM after every frame in 23 movies, up to 4,000 frames each and 35,599 in all: 54% of the frames are identical and 87% differ in at most 8 bytes (without the four `neshawk` patches 24% and 74%). The rest is not evenly spread: Crackout still runs quite differently, with 4 of 4,000 frames identical. It draws its random numbers from a loop that counts spare CPU time, and there the core is off by about 110 cycles from the third frame on; we do not know why yet. The patches make the core about 10% slower. Games with sampled sound (DMC) can still drift, and then a wild jump may land on other bytes. Replay every hit in NesHawk (BizHawk).
+- **Power-on.** The console starts on the same PPU dot and with the same DMC timer as NesHawk. `--old-start` brings multitap's own start back.
 - **RAM at power-on** is all zeros here, or FCEUX's pattern after a movie. Real consoles have leftovers there, and some hits depend on them. Try both with `--ram-start`.
 - **RAM at $6000-$7FFF.** The core gives it to every cartridge, also to those that have none, and that can make a false hit; it happened to us. Some emulators do the same when they do not know a game. If the header does not promise such RAM, the scan plays each checked hit again without it and marks the hit as DOUBTFUL if the jump is gone. `--no-cart-ram` leaves that RAM out from the start.
 - **Boards.** Both rob and multitap have to know the cartridge's board. multitap plays mappers 0-5, 7-9, 11, 13, 34, 41, 47, 64, 66, 68, 69, 71, 79, 105, 113, 118, 119, 144, 158, 206, 228, 232, 234 and 241. A wrong header gives wrong results.
@@ -161,11 +162,11 @@ If you know of an earlier find that we missed, please tell us.
 | `src/pads.h`, `src/scan.h`, `src/hits.h` | random presses, the search, the ranking |
 | `src/passwords.h`, `src/replay.h`, `src/job.h` | password fuzzer; replay and trace; the file between Python and C++ |
 | `tests/` | small games of our own with planted bugs, with the bugs fixed, and with traps for the core |
-| `third_party/` | rob and multitap as git submodules, at fixed commits and unchanged |
+| `third_party/` | rob and multitap as git submodules, at fixed commits and unchanged; BizHawk's license |
 | `patches/` | our fixes to multitap's core; `make` applies them to a copy in `build/` |
 
 If you cloned without `--recursive`: `git submodule update --init`.
 
 ## License
 
-[MIT](LICENSE). rob and multitap have their own MIT licenses in their folders. The games belong to their owners.
+[MIT](LICENSE). rob and multitap have their own MIT licenses in their folders. One patch retells a part of BizHawk's NesHawk, also MIT: [third_party/BizHawk-LICENSE.txt](third_party/BizHawk-LICENSE.txt). The games belong to their owners.

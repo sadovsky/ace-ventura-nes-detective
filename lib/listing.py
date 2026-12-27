@@ -135,7 +135,7 @@ class Game:
             return 'yes' if head[10] else 'no'
         return 'yes' if head[8] and not any(head[12:16]) else 'unknown'
 
-    def write_job(self, texts=(), movies=(), cart_ram=True):
+    def write_job(self, texts=(), movies=(), cart_ram=True, old_start=False):
         prg, chr_ = self.rom['prg'], self.rom['chr']
         chr_ = chr_[:len(chr_) // 8192 * 8192]
         mapper, flags = self.rom['mapper'], self.rom['flags6'] & 0x0b
@@ -162,6 +162,8 @@ class Game:
                 f.write('o no-cart-ram\n')
             elif self.cart_ram() != 'yes':
                 f.write('o check-cart-ram\n')
+            if old_start:
+                f.write('o old-start\n')
             for cheat, name, steps in scripts:
                 f.write(f'S {cheat} {name}\n' + ''.join(tokens(steps)))
         return self.file('game.job')

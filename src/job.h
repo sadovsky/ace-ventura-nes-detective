@@ -5,6 +5,7 @@
 //   path of the marks, one byte per PRG byte (detector.h)
 //   o no-cart-ram  leave out the RAM at $6000-$7FFF
 //   o check-cart-ram  leave it in, but test for each hit whether the jump needs it
+//   o old-start    start the console as multitap does, not as NesHawk
 //   S 0 name       a script starts; 1 = it writes to memory, so what it finds may be impossible for a player
 //   p 80 12        hold these buttons (hex, controller 1 | controller 2 << 8) for 12 frames
 //   k 45 3         write 3 to address $45 (hex)
@@ -45,6 +46,7 @@ static Job read_job(const string& path) {
             ss >> option;
             if (option == "no-cart-ram") no_cart_ram = true;
             if (option == "check-cart-ram") check_cart_ram = true;
+            if (option == "old-start") g_old_power = true;
         } else if (kind == 'S') {
             Script s;
             int cheat = 0;

@@ -1,0 +1,179 @@
+multitap: $2004 and $2007 while drawing, and reads during DMC fetches, as NesHawk does them
+
+For code that runs through the PPU registers: $2004 replays NesHawk's sprite evaluation,
+$2007 moves only the vertical position while drawing, a second $2007 read on the next cycle
+gives the open bus, and the two reads during a DMC fetch use NesHawk's address bus. This
+follows NesHawk, which is not the same as a real console in every detail.
+
+The sprite evaluation (nh2004 in ppu.h) is after BizHawk 2.11.1's PPU.run.cs, MIT License,
+Copyright (c) BizHawk team: third_party/BizHawk-LICENSE.txt.
+
+Applies to multitap 3e1d42429752e7edb67941a6586e3a33f6d99f6b after the patches before it.
+
+--- a/apu.h
++++ b/apu.h
+@@ -200,6 +200,7 @@
+             static const u16 rates[16] = {428, 380, 340, 320, 286, 254, 226, 214, 190, 160, 142, 128, 106, 84, 72, 54};
+             a.dmc_irq_en = v >> 7;
+             a.dmc_loop = (v >> 6) & 1;
++            if (a.dmc_next == c.cyc + a.dmc_period) a.dmc_next = c.cyc + rates[v & 15];  // a reload on the cycle of the write takes the new rate
+             a.dmc_period = rates[v & 15];
+             if (!a.dmc_irq_en) c.irq_line &= ~IRQ_DMC;
+         } break;
+--- a/core.h
++++ b/core.h
+@@ -172,6 +172,15 @@
+ 
+ // ------------------------------------------------------------------- DMA
+ 
++inline u16 g_ipc = 0; inline u8 g_iop = 0;
++// NesHawk's address_bus while a DMC fetch halts the CPU (Execute.cs): the first operand byte's address until an absolute address is known
++inline u16 nh_addr_bus(u16 a) {
++    if (a == g_ipc) return a;
++    u8 lo = g_iop & 0x1F; bool abs3 = (lo >= 0x0C && lo <= 0x0F) || lo >= 0x1C || lo == 0x19 || lo == 0x1B;
++    if (abs3 && a != (u16)(g_ipc + 1) && a != (u16)(g_ipc + 2)) return a;
++    if ((lo == 0x11 || lo == 0x13) && a >= 0x100) return a;
++    return g_ipc + 1;
++}
+ // OAM DMA and DMC fetches steal cycles before a CPU read. Runs on the State's CPU.
+ MT_COLD void process_dma(Nes& n, u16 read_addr) {
+     Cpu& c = n.s->cpu;
+@@ -186,7 +195,11 @@
+     // throughout and the controller sees a single read (as Mesen models it).
+     bool hide = skip_dummy && c.dmc_dma && ((n.s->apu.dmc_addr ^ read_addr) & 0x1F) == 0;
+     c.cyc++;
+-    if (!hide) bus_read(n, c, read_addr);
++    // NesHawk: the two cycles before the DMC fetch read address_bus, the halt cycle of a four-cycle steal reads nothing
++    u16 ab = nh_addr_bus(read_addr);
++    bool nh = c.dmc_dma && !c.oam_dma && ((ab >= 0x2000 && ab < 0x4000) || (read_addr >= 0x2000 && read_addr < 0x4000));
++    if (nh) { g_indma = 1; if (((c.cyc + 2) & 1) == 0) bus_read(n, c, ab); }
++    else if (!hide) bus_read(n, c, read_addr);
+     end_cycle(n, c);
+     c.need_halt = 0;
+ 
+@@ -220,7 +233,7 @@
+                 oam_addr++;
+                 count++;
+             } else {
+-                if (!skip_dummy) bus_read(n, c, read_addr);
++                if (!skip_dummy) bus_read(n, c, nh ? ab : read_addr);
+                 end_cycle(n, c);
+             }
+         } else if (c.oam_dma && (count & 1)) {
+@@ -229,10 +242,11 @@
+             count++;
+             if (count == 0x200) c.oam_dma = 0;
+         } else {
+-            if (!skip_dummy) bus_read(n, c, read_addr);
++            if (!skip_dummy) bus_read(n, c, nh ? ab : read_addr);
+             end_cycle(n, c);
+         }
+     }
++    g_indma = 0;
+ #ifdef MT_DMA_LOG
+     if (n.s->ppu.frame >= MT_DMA_LOG && n.s->ppu.frame < MT_DMA_LOG + 8 && (log_dmc || read_addr != 0x4014)) printf("DMA frame %u dmcaddr %04x halt@%llu addr %04x cycles %llu dmc %d oam %d\n", n.s->ppu.frame, log_da, (unsigned long long)log_start, read_addr, (unsigned long long)(c.cyc + 1 - log_start), log_dmc, log_oam);
+ #endif
+@@ -323,7 +337,9 @@
+         dummy(n, c);
+         return;
+     }
++    g_ipc = c.pc;
+     u8 opcode = rd(n, c, c.pc++);
++    g_iop = opcode;
+     u8 mc = mode_tab[opcode];
+     u8 m = mc & 15, cls = mc >> 4;
+ 
+--- a/mt.h
++++ b/mt.h
+@@ -87,6 +87,7 @@
+     u64 pending_v_at;  // delayed $2006 update: apply when clock reaches this
+     u64 mask_at;       // delayed $2001 write: apply when clock reaches this
+     u64 a12_last;
++    u64 last7;         // CPU cycle of the last $2007 read
+     u32 a12_down;
+     u32 frame;         // frames started (incremented at scanline 240)
+     u32 chr_map[8];
+--- a/ppu.h
++++ b/ppu.h
+@@ -143,13 +143,43 @@
+         p.v = (p.v + ((p.ctrl & 4) ? 32 : 1)) & 0x7FFF;
+         if (p.want_a12) ppu_a12(n, p.clock, (p.v & 0x1000) != 0);
+     } else {
+-        inc_x(p);
++        // NesHawk: only the vertical part moves
+         inc_y(p);
+     }
+ }
+ 
+ // --------------------------------------------------------- registers
+ 
++// NesHawk's answer to a $2004 read while drawing: replays its per-dot sprite evaluation for this line up to dot d (PPU.run.cs, read_2004)
++inline bool g_indma = false;  // the read comes from a DMC fetch
++static u8 nh2004(Ppu& p, int line, int d) {
++    if (d <= 0) { if (line < 0) return p.oam[p.oam_addr]; d = 341; line--; }  // the CPU runs before the line changes
++    bool pre = line < 0; if (pre) line = 239;
++    if (d <= 64) return 0xFF;
++    int h = p.ctrl & 0x20 ? 16 : 8, end = pre ? 256 : (d < 256 ? d : 256), oi = 0, si = 0, tc = 0; u8 so[32], rv = 0xFF; bool wr = 1; memset(so, 0xFF, 32);
++    if (d <= 256 || !pre) oi = p.oam_addr;
++    for (int c = 64; c < end; c++) {
++        if (oi >= 256) { oi = 0; wr = 0; }
++        if (!(c & 1)) { rv = p.oam[oi & 255]; continue; }
++        bool in = line >= rv && line < rv + h;
++        if (!wr) { rv = so[(si * 4) & 31]; oi += 4; continue; }
++        if (si < 8) {
++            if (tc == 0) so[si * 4] = rv;
++            if (in && tc == 0) { oi++; tc++; }
++            else if (tc > 0 && tc < 4) { so[si * 4 + tc] = rv; oi++; tc++; if (tc == 4) { si++; if (!in) oi &= 0x1FC; tc = 0; } }
++            else { oi += 4; oi &= 0x1FC; }
++        } else {
++            if (in && tc == 0) { tc++; oi++; }
++            else if (tc > 0 && tc < 4) { oi++; tc++; if (tc == 4) { if (!in) oi &= 0x1FC; tc = 0; } }
++            else { oi++; if (oi & 3) oi += 4; }
++            rv = so[(si * 4) & 31];
++        }
++    }
++    if (d <= 256) return pre ? so[31] : rv;
++    if (d <= 320) { int k = d - 257, st = k % 8; return so[(k / 8) * 4 + (st > 3 ? 3 : st)]; }
++    return so[0];
++}
++
+ MT_COLD u8 ppu_read_reg(Nes& n, u16 reg) {
+     ppu_run_to(n, ppu_now(n));
+     Ppu& p = n.s->ppu;
+@@ -164,27 +194,20 @@
+             break;
+         case 4: {
+             u32 dot = (u32)(p.clock - p.line_start);
+-            if (p.scanline < 240 && rendering(n)) {
+-                // During rendering the port shows what sprite evaluation is looking at.
+-                bool have = p.eval_line == p.scanline;
+-                if (dot <= 64) {
+-                    v = 0xFF;
+-                } else if (dot <= 256) {
+-                    u32 i = (dot - 65) / 2;
+-                    v = p.oam[(i > 63 ? 63 : i) * 4];
+-                } else if (dot <= 320) {
+-                    u32 slot = (dot - 257) / 8, st = (dot - 257) % 8;
+-                    if (st > 3) st = 3;
+-                    v = (have && slot < p.eval_count) ? p.oam[p.eval_idx[slot] * 4 + st] : 0xFF;
+-                } else {
+-                    v = (have && p.eval_count > 0) ? p.oam[p.eval_idx[0] * 4] : 0xFF;
+-                }
++            if ((p.scanline < 240 || p.scanline == PRE) && rendering(n)) {
++                v = nh2004(p, p.scanline == PRE ? -1 : p.scanline, (int)dot - 1);
+             } else {
+                 v = p.oam[p.oam_addr];
+             }
+         } break;
+         case 7: {
+-            u16 addr = p.v & 0x3FFF;
++            // NesHawk: a second read on the very next cycle returns the open bus
++            if (n.s->cpu.cyc == p.last7 + 1 && !g_indma) { v = p.latch; break; }
++            p.last7 = n.s->cpu.cyc;
++            u16 av = p.v; int d = (int)(p.clock - p.line_start) - 1;
++            // NesHawk runs the CPU before it advances the horizontal position: on every 8th dot this read still sees the old tile
++            if ((p.scanline < 240 || p.scanline == PRE) && rendering(n) && d > 0 && !(d & 7) && (d <= 256 || d == 328 || d == 336)) av = (av & 31) ? av - 1 : (av | 31) ^ 0x400;
++            u16 addr = av & 0x3FFF;
+             v = p.read_buf;
+             p.read_buf = vram_read(n, addr);
+             if (addr >= 0x3F00) v = p.pal[pal_index(addr)] | (p.latch & 0xC0);
