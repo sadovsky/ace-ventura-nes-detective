@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""ace-ventura-nes-detective: plays an NES game with random pads and reports when the CPU runs code it should not.
+
+    ./detective scan game.nes              listing, scan, ranked hits
+    ./detective replay game.nes 1          hit 1 again, from power-on
+    ./detective trace game.nes 1           the instructions of hit 1
+    ./detective movie game.nes 1 hit1.fm2  hit 1 as a movie for other emulators
+    ./detective tables game.nes            jump tables with an unchecked index (reads the listing only)
+    ./detective passwords game.nes --check 03:8123 --script "..."   random passwords into the game's check
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import zlib
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True
+from lib import listing, tables  # noqa: E402
+
+CORE = os.path.join(HERE, 'build', 'detective-core')
+OPCODES = {'00': 'BRK', '08': 'PHP', '20': 'JSR', '28': 'PLP', '40': 'RTI', '48': 'PHA', '4c': 'JMP', '60': 'RTS', '68': 'PLA',
+           '6c': 'JMP ()'}
+KINDS = {'ram': 'RAM runs as code', 'ramfar': 'code in RAM jumps far inside RAM', 'saveram': 'cartridge RAM runs as code',
+         'io': 'registers or empty addresses run as code', 'romdata': 'ROM that is not known as code',
+         'rommid': 'the middle of an instruction', 'jam': 'an opcode that stops the CPU', 'stack': 'the stack wrapped around',
+         'ending': 'a routine named as an ending'}
+
+
+def core(*args):
+    if not os.path.exists(CORE):
+        sys.exit('The fast part is not built. Run: make')
+    sys.stdout.flush()
+    r = subprocess.run([CORE, *map(str, args)])
+    if r.returncode:
+        sys.exit(1)
+
+
+def open_game(a):
+    return listing.Game(a.rom, a.work)
+
+
+# ---- hits
+
+def read_hits(game):
+    path = game.file('hits.jsonl')
+    if not os.path.exists(path):
+        sys.exit(f'no scan of this game yet. Run: ./detective scan "{game.path}"')
+    with open(path) as f:
+        rows = [json.loads(line) for line in f]
+    return rows[0], rows[1:]
+
+
+def target(h):
+    region, addr = int(h['to'], 16) >> 24, h['tpc']
+    return {0: 'ROM ', 1: 'RAM ', 2: 'cartridge RAM ', 3: 'nothing at '}[region] + '$' + addr
+
+
+def source(game, h):
+    region = int(h['from'], 16) >> 24
+    return game.place(int(h['from'], 16)) if not region else '$' + h['fpc']
+
+
+def show(game, count, everything):
+    head, hits = read_hits(game)
+    print(f'\n{game.name}: mapper {head["mapper"]}, {head["frames"]:,} frames played, {head["bursts"]} stretches of random play, '
+          f'{head["cov"]:,} of {head["codestarts"]:,} known instructions ran')
+    if head['basejam']:
+        print('A starting script stopped the CPU: look at that first (wrong header, or a board that the core plays wrong).')
+    kept = [(i, h) for i, h in enumerate(hits, 1) if everything or h['score'] > 0]
+    if not kept:
+        print('No hits. That proves nothing: see "Limits" in the README.')
+    for i, h in kept[:count]:
+        print(f'\n{i:3}. {h["kind"]}: {KINDS[h["kind"]]} (score {h["score"]})')
+        where = f'{OPCODES.get(h["op"], "opcode " + h["op"])} at {source(game, h)}'
+        if h['kind'] == 'stack':
+            print(f'     {where}: the stack pointer goes from {h["ptr"][2:]} to {h["axys"][6:]}')
+        else:
+            print(f'     {where} goes to {target(h)}, bytes there {h["bytes"]}')
+        line = f'     seen {h["n"]} times, at the earliest {h["total"]:,} frames after power-on'
+        if h['jams']:
+            line += f'; CPU stopped {h["jams"]} times'
+        if h['undoc']:
+            line += f'; undocumented opcodes {h["undoc"]} times'
+        print(line)
+        if not h['primary']:
+            print('     always after another odd jump: most likely a consequence of a hit above')
+        if h['repeat'] >= 0:
+            changing = bin(int(h['vary'], 16)).count('1')
+            print(f'     again from power-on: {"yes" if h["repeat"] else "NO"}; with changed pads {h["same"]} of {h["trials"]}, '
+                  f'{h["targets"]} targets, {changing} of the 16 bytes change')
+        if h['cheat']:
+            print('     the starting script writes to memory: not shown to be possible for a player')
+        if h['noram'] == 0:
+            says = 'says that this cartridge has none' if game.cart_ram() == 'no' else 'does not say whether this cartridge has any'
+            print(f'     DOUBTFUL: the jump needs RAM at $6000-$7FFF, and the header {says}; try --no-cart-ram')
+        print(f'     started from: {h["root"].strip()}')
+    rest = len(hits) - len(kept[:count])
+    if rest:
+        print(f'\n{rest} more, the low ranks mostly harmless: ./detective show GAME --all -n {len(hits)}')
+
+
+def find_hit(game, text):
+    """A hit's number, or a pads file -> (path of the pads, RAM at power-on)"""
+    if not text.isdigit():
+        if not os.path.exists(text):
+            sys.exit(f'{text}: no such file')
+        return text, 'zero'
+    _, hits = read_hits(game)
+    if not 1 <= int(text) <= len(hits):
+        sys.exit(f'there are {len(hits)} hits')
+    h = hits[int(text) - 1]
+    path = game.file(f'pads/{game.name}-{h["kind"]}-{h["from"]}-{h["to"]}.pads')
+    if h['repeat'] < 0 or not os.path.exists(path):
+        sys.exit('this hit was ranked too low to be played again, so it has no pads file')
+    movie = '.fm2' in h['root'] or '.bk2' in h['root']
+    return path, 'pattern' if movie else 'zero'
+
+
+# ---- commands
+
+def cmd_scan(a):
+    game = open_game(a)
+    game.make_listing(a.listing_frames, a.labels)
+    game.load_listing()
+    job = game.write_job(a.script, a.movie, not a.no_cart_ram)
+    shutil.rmtree(game.file('pads'))
+    os.makedirs(game.file('pads'))
+    print(f'scan: {a.frames:,} frames, seed {a.seed} ...', flush=True)
+    core('scan', job, a.frames, a.seed, game.file('hits.tmp'), game.file('pads'))
+    os.replace(game.file('hits.tmp'), game.file('hits.jsonl'))
+    show(game, a.n, False)
+    print(f'\nEverything is in {game.dir}')
+
+
+def cmd_show(a):
+    game = open_game(a)
+    game.load_listing()
+    show(game, a.n, a.all)
+
+
+def replay_args(a):
+    game = open_game(a)
+    path, ram = find_hit(game, a.hit)
+    if not os.path.exists(game.file('game.job')):
+        game.load_listing()
+        game.write_job()
+    return game, path, a.ram_start or ram
+
+
+def cmd_replay(a):
+    game, path, ram = replay_args(a)
+    raw = game.file('screen.pgm')
+    core('replay', game.file('game.job'), path, ram, raw if a.picture else '-', *[x.strip('$') for x in a.ram])
+    if a.picture:
+        write_png(raw, a.picture)
+        os.remove(raw)
+
+
+def cmd_trace(a):
+    game, path, ram = replay_args(a)
+    core('trace', game.file('game.job'), path, ram, a.lines)
+
+
+def write_png(pgm, path):
+    with open(pgm, 'rb') as f:
+        pixels = f.read()[-240 * 256:]
+    rows = b''.join(b'\0' + pixels[y * 256:y * 256 + 256] for y in range(240))
+
+    def chunk(kind, data):
+        return len(data).to_bytes(4, 'big') + kind + data + zlib.crc32(kind + data).to_bytes(4, 'big')
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', bytes([0, 0, 1, 0, 0, 0, 0, 240, 8, 0, 0, 0, 0]))
+                + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+
+
+def cmd_movie(a):
+    """An FCEUX movie. As in multitap's movies, one empty frame comes first: FCEUX's first row is the power-on frame."""
+    import base64
+    import hashlib
+    game = open_game(a)
+    path, ram = find_hit(game, a.hit)
+    with open(path, 'rb') as f:
+        pads = f.read()
+    md5 = base64.b64encode(hashlib.md5(game.rom['prg'] + game.rom['chr']).digest()).decode()
+    head = ['version 3', 'emuVersion 22020', 'rerecordCount 0', 'palFlag 0',
+            'romFilename ' + os.path.splitext(os.path.basename(game.path))[0], f'romChecksum base64:{md5}',
+            'guid 00000000-0000-0000-0000-000000000000', 'fourscore 0', 'microphone 0', 'port0 1', 'port1 1', 'port2 0',
+            'FDS 0', 'NewPPU 0', 'comment author ace-ventura-nes-detective']
+
+    def buttons(b):
+        return ''.join(c if b >> i & 1 else '.' for i, c in enumerate('RLDUTSBA'))
+    with open(a.out, 'w') as f:
+        f.write('\n'.join(head) + '\n|0|........|........||\n')
+        for i in range(0, len(pads), 2):
+            f.write(f'|0|{buttons(pads[i])}|{buttons(pads[i + 1])}||\n')
+    fill = 'zeros' if ram == 'zero' else 'FCEUX\'s pattern (00 00 00 00 FF FF FF FF)'
+    print(f'wrote {a.out}: {len(pads) // 2} frames; RAM at power-on was {fill}')
+
+
+def cmd_tables(a):
+    game = open_game(a)
+    game.make_listing(a.listing_frames, a.labels)
+    rows = tables.find(game.load_listing(), game.ram_facts())
+    for r in rows:
+        at = f'{r["bank"]:02x}:{r["at"]}' if game.listing.get('banks') else r['at']
+        print(f'{at}  {r["kind"]:8}  index from ${r["src"]}  {r["who"]:8}  {r["name"]}')
+    print(f'{len(rows)} jumps with an index that is not checked just before the jump')
+
+
+def cmd_passwords(a):
+    game = open_game(a)
+    game.make_listing(a.listing_frames, a.labels)
+    game.load_listing()
+    job = game.write_job(a.script, a.movie, not a.no_cart_ram)
+    with open(game.file('password.entries'), 'w') as f:
+        for x in a.check:
+            o = game.offset(x)
+            if not listing.code_marks(game.listing)[o] & 1:
+                sys.exit(f'{x}: no instruction starts there in the listing')
+            f.write(f'E {o:x} {x}\n')
+        for x in a.screen:
+            f.write(f'C {game.offset(x):x} {x}\n')
+        for x in a.buffer:
+            f.write(f'R {int(x.strip("$"), 16):x} {x}\n')
+    out = game.file('passwords.txt')
+    core('passwords', job, game.file('password.entries'), a.frames, a.seed, out)
+    with open(out) as f:
+        print(f.read(), end='')
+    print(f'\nWritten to {out}')
+
+
+def main():
+    if sys.argv[1:] == ['--version']:
+        with open(os.path.join(HERE, 'banner.txt')) as f:
+            print(f.read(), end='')
+        return
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                epilog='--version prints the banner')
+    sub = p.add_subparsers(dest='command', required=True, metavar='command')
+
+    def command(name, run, text):
+        s = sub.add_parser(name, help=text, description=text)
+        s.set_defaults(run=run)
+        s.add_argument('rom', help='your .nes file')
+        s.add_argument('--work', default='work', help='folder for everything that is written (default: ./work)')
+        return s
+
+    def listing_options(s):
+        s.add_argument('--listing-frames', type=int, default=12000, help='how long rob plays for the listing (default 12000)')
+        s.add_argument('--labels', help='a rob label file with names for routines and RAM')
+
+    def play_options(s, frames):
+        s.add_argument('--frames', type=int, default=frames, help=f'frames to play (default {frames})')
+        s.add_argument('--seed', type=int, default=7, help='the same seed and frames give the same result (default 7)')
+        s.add_argument('--script', action='append', default=[], help='a rob input script that shows the way into the game (repeatable)')
+        s.add_argument('--no-cart-ram', action='store_true', help='nothing answers at $6000-$7FFF, for cartridges without RAM there')
+        s.add_argument('--movie', action='append', default=[], help='an .fm2 or .bk2 movie of ordinary play (repeatable)')
+
+    s = command('scan', cmd_scan, 'listing, scan, ranked hits')
+    listing_options(s)
+    play_options(s, 250000)
+    s.add_argument('-n', type=int, default=10, help='hits to show')
+    s = command('show', cmd_show, 'the hits of the last scan')
+    s.add_argument('-n', type=int, default=10, help='hits to show')
+    s.add_argument('--all', action='store_true', help='also those that are most likely harmless')
+    for name, run, text in (('replay', cmd_replay, 'play a hit again from power-on and print every event'),
+                            ('trace', cmd_trace, 'print the instructions from the first jump into RAM on')):
+        s = command(name, run, text)
+        s.add_argument('hit', help='number of the hit, or a pads file')
+        s.add_argument('--ram-start', choices=['zero', 'pattern'], help='RAM at power-on (default: as in the scan)')
+        if name == 'replay':
+            s.add_argument('--ram', nargs='+', default=[], metavar='ADDR', help='RAM addresses to print with each event')
+            s.add_argument('--picture', help='write the last screen as a gray .png')
+        else:
+            s.add_argument('--lines', type=int, default=60)
+    s = command('movie', cmd_movie, 'write a hit as an .fm2 movie')
+    s.add_argument('hit', help='number of the hit, or a pads file')
+    s.add_argument('out', help='the .fm2 file')
+    s = command('tables', cmd_tables, 'jump tables with an unchecked index, from the listing alone')
+    listing_options(s)
+    s = command('passwords', cmd_passwords, 'random passwords straight into the game\'s own check')
+    listing_options(s)
+    play_options(s, 100000)
+    s.add_argument('--check', action='append', required=True, metavar='ADDR', help='start of the routine that reads the typed letters, c123 or 03:8123 (repeatable)')
+    s.add_argument('--screen', action='append', default=[], metavar='ADDR', help='other code that runs only on the password screen')
+    s.add_argument('--buffer', action='append', default=[], metavar='ADDR', help='RAM address of the typed letters, if the guess is wrong')
+    a = p.parse_args()
+    a.run(a)
+
+
+if __name__ == '__main__':
+    main()

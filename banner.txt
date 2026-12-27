@@ -1,0 +1,15 @@
+  $0300  00 62 00 3F BA 00 00 EF 00 00 C3 04 B1 BD A5 7A
+  $0310  0E 00 34 00 00 00 70 .------------. 81 71 42 EB
+  $0320  00 61 00 44 00 00  .'              '.  12 53 1D
+  $0330  00 78 00 00 74 00 /     41 43 45     \ 4C D7 82
+  $0340  00 1C 00 00 F6   |      A  C  E       |   66 00
+  $0350  3A AB 14 00 00 26 \                  / 15 00 E2
+  $0360  18 00 00 00 6A 00  '.              .'  01 A0 07
+  $0370  00 00 EC AC 00 4B 00 '------------'\\  57 87 1E
+  $0380  00 00 F5 00 1A 29 E7 AA 00 00 00   \\  AF 00 AD
+                                             \\     PC = $0338
+                                              \\    You are not supposed to be in here.
+                                               \_\
+
+  A C E - V E N T U R A - N E S - D E T E C T I V E
+  Arbitrary code execution, sniffed out one wild jump at a time.

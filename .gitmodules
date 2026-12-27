@@ -1,0 +1,6 @@
+[submodule "third_party/rob"]
+	path = third_party/rob
+	url = https://github.com/sadovsky/rob
+[submodule "third_party/multitap"]
+	path = third_party/multitap
+	url = https://github.com/sadovsky/multitap

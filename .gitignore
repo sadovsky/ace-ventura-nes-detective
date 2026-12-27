@@ -1,0 +1,10 @@
+build/
+work/
+__pycache__/
+*.nes
+*.fds
+*.rom
+*.pads
+*.state
+*.fm2
+*.bk2

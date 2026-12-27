@@ -1,0 +1,21 @@
+multitap: notice a delayed $2001 write that turns rendering on
+
+A write to $2001 takes effect a little later. ppu_schedule() decided when to look at the
+PPU next with rendering still off, so it chose the end of the picture. If the game did
+not touch the PPU in between, for example in a loop that reads the pads, nobody counted
+the scanlines, and an MMC3 scanline interrupt came just before the next NMI instead of
+in the middle of the picture. Fix: look again as soon as the write has taken effect.
+
+Applies to multitap 3e1d42429752e7edb67941a6586e3a33f6d99f6b. Test: tests/irq.s.
+
+--- a/ppu.h
++++ b/ppu.h
+@@ -615,6 +615,8 @@
+     if (n.s->cpu.nmi_line) next = min64(next, ppu_until(p, PRE, 1));
+     // A12 can rise when a delayed $2006 write lands.
+     if (p.want_a12 && p.pending_v_at != NEVER) next = min64(next, p.pending_v_at + 1);
++    // A pending $2001 write can switch rendering on: reschedule once it has landed.
++    if (p.mask_at != NEVER) next = min64(next, p.mask_at + 1);
+     if (p.want_a12 && (p.mask & 0x18)) {
+         u32 line = p.scanline;
+         u32 dot = (u32)(p.clock - p.line_start);
