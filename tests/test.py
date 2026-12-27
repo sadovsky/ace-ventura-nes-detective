@@ -107,6 +107,23 @@ def cart_ram_off(g):
     g.check('with --no-cart-ram the false hit is gone', 'No hits.' in out, out)
 
 
+def cart_read(g):
+    out = g.detective('scan', 'cartread-bug', *SCAN)
+    g.check('a jump after a read of RAM that the header rules out is marked as doubtful',
+            'goes to RAM $0300' in out and 'the header says that this cartridge has none' in out, out)
+
+
+def cart_read_off(g):
+    out = g.detective('scan', 'cartread-bug', *SCAN, '--no-cart-ram')
+    g.check('with --no-cart-ram that false hit is gone, too', 'No hits.' in out, out)
+
+
+def cart_read_never(g):
+    out = g.detective('scan', 'cartread-fixed', *SCAN)
+    first = out.split(' 2. ')[0]
+    g.check('a jump that does not need that RAM is not marked', 'goes to RAM $0300' in first and 'again from power-on: yes' in first and 'DOUBTFUL' not in first, out)
+
+
 # ---- passwords
 
 def passwords(g, version):
@@ -128,7 +145,8 @@ def password_fixed(g):
 
 def main():
     jobs = int(os.environ.get('JOBS') or min(os.cpu_count() or 1, 6))
-    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, cart_ram, cart_ram_off, password_bug, password_fixed]
+    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
+             password_bug, password_fixed]
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(jobs) as pool:
         make_roms.main(tmp)
         groups = {t: Group(tmp, t.__name__) for t in tests}

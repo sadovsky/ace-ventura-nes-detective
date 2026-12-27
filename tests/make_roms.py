@@ -6,7 +6,8 @@ import os
 import re
 import sys
 
-MAPPERS = {'jump': 0, 'password': 0, 'irq': 4, 'cartram': 0}
+MAPPERS = {'jump': 0, 'password': 0, 'irq': 4, 'cartram': 0, 'cartread': 0}
+NES_2 = {'cartread'}               # a header that states the size of the RAM on the cartridge: none
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(HERE, '..', 'third_party', 'rob', 'example'))
@@ -23,7 +24,7 @@ def assemble(name, version):
 
 
 def build(name, version):
-    header = b'NES\x1a' + bytes([1, 1, MAPPERS[name] << 4]) + bytes(9)
+    header = b'NES\x1a' + bytes([1, 1, MAPPERS[name] << 4, 8 if name in NES_2 else 0]) + bytes(8)
     return header + assemble(name, version)[0] + bytes(8192)
 
 
