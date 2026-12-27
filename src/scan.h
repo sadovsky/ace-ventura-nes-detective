@@ -372,6 +372,31 @@ struct Scan {
 };
 
 // scan JOB FRAMES SEED OUT.jsonl PADS_DIR
+// Nobody presses anything: does the stack wrap all the same? Then a wrapped stack is normal for this game.
+static int quiet_main(int argc, char** argv) {
+    if (argc != 3) return 2;
+    string error = load_job(read_job(argv[0]));
+    if (!error.empty()) {
+        fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    power_on(cur);
+    Nes n = view(cur);
+    int wraps = 0;
+    for (int f = 0; f < atoi(argv[1]) && !cur.st.cpu.jammed; f++) {
+        forget_events();
+        frame(n, 0);
+        for (auto& e : events) wraps += e.kind == E_STACK;
+    }
+    FILE* out = fopen(argv[2], "w");
+    if (!out) {
+        perror(argv[2]);
+        return 1;
+    }
+    fprintf(out, "%d\n", wraps);
+    return fclose(out) ? 1 : 0;
+}
+
 static int scan_main(int argc, char** argv) {
     if (argc != 5) return 2;
     Scan scan;

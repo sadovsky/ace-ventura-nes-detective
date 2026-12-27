@@ -70,10 +70,16 @@ def show(game, count, everything):
           f'{head["cov"]:,} of {head["codestarts"]:,} known instructions ran')
     if head['basejam']:
         print('A starting script stopped the CPU: look at that first (wrong header, or a board that the core plays wrong).')
-    kept = [(i, h) for i, h in enumerate(hits, 1) if everything or h['score'] > 0]
+    quiet = 0
+    if os.path.exists(game.file('quiet.txt')):
+        with open(game.file('quiet.txt')) as f:
+            quiet = int(f.read())
+    jumps = [int(r['at'], 16) for r in tables.find(game.listing, game.ram_facts())]
+    kept = [(i, h, tables.doubt(h, quiet, jumps)) for i, h in enumerate(hits, 1) if everything or h['score'] > 0]
+    kept.sort(key=lambda x: x[2] is not None)  # probable false alarms last; the numbers stay
     if not kept:
         print('No hits. That proves nothing: see "Limits" in the README.')
-    for i, h in kept[:count]:
+    for i, h, doubt in kept[:count]:
         print(f'\n{i:3}. {h["kind"]}: {KINDS[h["kind"]]} (score {h["score"]})')
         where = f'{OPCODES.get(h["op"], "opcode " + h["op"])} at {source(game, h)}'
         if h['kind'] == 'stack':
@@ -86,6 +92,8 @@ def show(game, count, everything):
         if h['undoc']:
             line += f'; undocumented opcodes {h["undoc"]} times'
         print(line)
+        if doubt:
+            print(f'     probably a false alarm: {doubt}')
         if not h['primary']:
             print('     always after another odd jump: most likely a consequence of a hit above')
         if h['repeat'] >= 0:
@@ -100,7 +108,7 @@ def show(game, count, everything):
         print(f'     started from: {h["root"].strip()}')
     rest = len(hits) - len(kept[:count])
     if rest:
-        print(f'\n{rest} more, the low ranks mostly harmless: ./detective show GAME --all -n {len(hits)}')
+        print(f'\n{rest} more, {sum(1 for x in kept[count:] if x[2])} of them probably false alarms, the low ranks mostly harmless: ./detective show GAME --all -n {len(hits)}')
 
 
 def find_hit(game, text):
@@ -131,6 +139,7 @@ def cmd_scan(a):
     os.makedirs(game.file('pads'))
     print(f'scan: {a.frames:,} frames, seed {a.seed} ...', flush=True)
     core('scan', job, a.frames, a.seed, game.file('hits.tmp'), game.file('pads'))
+    core('quiet', job, 1200, game.file('quiet.txt'))
     os.replace(game.file('hits.tmp'), game.file('hits.jsonl'))
     show(game, a.n, False)
     print(f'\nEverything is in {game.dir}')

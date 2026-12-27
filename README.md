@@ -64,6 +64,7 @@ This is the first hit in our test game, whose jump table has no entry for Left a
 - **Where.** The jump, as an address in the listing (`work/<game>/listing.html`; bank and address in larger games), and where it goes.
 - **Bytes there.** What the CPU is about to run. Here `0b` is the state of controller 1.
 - **CPU stopped, undocumented opcodes.** Signs of a real accident. A jump that is seen often and never does harm is ranked low.
+- **Probably a false alarm.** Such hits come last, with the reason, but none is left out, and the numbers stay. Two rules, both only if the CPU did not stop and no undocumented opcode ran: the stack wraps in this game even when nobody presses anything; or a jump goes from ROM to ROM that the listing does not know, and it is not near a jump that `tables` reports. We tried a private version of these rules on 426 causes that we had sorted by hand: 262 of the 344 false ones moved down, and none of the 24 real or partly real ones. A new find can still be among them.
 - **Again from power-on.** "Yes" means that the pads file alone brings the jump back.
 - **With changed pads.** 48 tries with other presses just before the jump. Many targets, or many changing bytes, mean that the player has a say in what runs. That is what makes a crash interesting.
 
@@ -160,7 +161,7 @@ If you know of an earlier find that we missed, please tell us.
 | `src/passwords.h`, `src/replay.h`, `src/job.h` | password fuzzer; replay and trace; the file between Python and C++ |
 | `tests/` | small games of our own with planted bugs, with the bugs fixed, and with traps for the core |
 | `third_party/` | rob and multitap as git submodules, at fixed commits and unchanged |
-| `patches/` | our fix to multitap's core; `make` applies it to a copy in `build/` |
+| `patches/` | our fixes to multitap's core; `make` applies it to a copy in `build/` |
 
 If you cloned without `--recursive`: `git submodule update --init`.
 

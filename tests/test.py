@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(HERE, '..'))
 import make_roms  # noqa: E402
-from lib import listing  # noqa: E402
+from lib import listing, tables  # noqa: E402
 
 SHORT = ('--listing-frames', '600')
 SCAN = (*SHORT, '--frames', '15000')
@@ -95,6 +95,42 @@ def irq_bug(g):
     g.check('the same game with a really late interrupt is reported', 'goes to RAM $0300' in out, out)
 
 
+# ---- the core: JSR reads the high byte of its target after the pushes (patches/jsr-operand-order.patch)
+
+def jsr_fixed(g):
+    out = g.detective('scan', 'jsr-fixed', *SCAN)
+    g.check('no false hit from a JSR that overwrites its own target', 'No hits.' in out, out)
+
+
+def jsr_bug(g):
+    out = g.detective('scan', 'jsr-bug', *SCAN)
+    g.check('the same game with a jump to RAM where the JSR really goes is reported', 'goes to RAM $0300' in out, out)
+
+
+# ---- probable false alarms
+
+def stack_real(g):
+    out = g.detective('scan', 'stack-bug', *SCAN)
+    g.check('a stack that wraps only with a press is a plain hit', ' stack: ' in out and 'false alarm' not in out, out)
+
+
+def stack_normal(g):
+    out = g.detective('scan', 'stack-fixed', *SCAN)
+    g.check('in a game that always wraps its stack the hit is kept, with a note', ' stack: ' in out and 'also wraps when nobody presses' in out, out)
+
+
+def doubts(g):
+    def doubt(quiet=0, jumps=(), **changes):
+        return bool(tables.doubt({'kind': 'romdata', 'from': '1e6d8', 'fpc': 'e6d8', 'jams': 0, 'undoc': 0, **changes}, quiet, jumps))
+    g.check('a harmless jump to unknown ROM is doubted', doubt())
+    g.check('not if the CPU stopped or undocumented opcodes ran', not doubt(jams=1) and not doubt(undoc=1))
+    g.check('not if the jump comes from RAM', not doubt(**{'from': '1007f00', 'fpc': '7f00'}))
+    g.check('not near a table jump with an unchecked index', not doubt(jumps=[0xe6d0]) and doubt(jumps=[0xe600]))
+    g.check('a wrapped stack only if it also wraps without presses', not doubt(kind='stack') and doubt(kind='stack', quiet=5)
+            and not doubt(kind='stack', quiet=5, jams=1))
+    g.check('RAM that runs as code is never doubted', not doubt(kind='ram', quiet=5))
+
+
 # ---- a cartridge without RAM
 
 def cart_ram(g):
@@ -145,7 +181,7 @@ def password_fixed(g):
 
 def main():
     jobs = int(os.environ.get('JOBS') or min(os.cpu_count() or 1, 6))
-    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
+    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, stack_real, stack_normal, doubts, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
              password_bug, password_fixed]
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(jobs) as pool:
         make_roms.main(tmp)

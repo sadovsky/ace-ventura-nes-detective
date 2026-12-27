@@ -6,7 +6,7 @@ import os
 import re
 import sys
 
-MAPPERS = {'jump': 0, 'password': 0, 'irq': 4, 'cartram': 0, 'cartread': 0}
+MAPPERS = {'jump': 0, 'password': 0, 'irq': 4, 'jsr': 0, 'stack': 0, 'cartram': 0, 'cartread': 0}
 NES_2 = {'cartread'}               # a header that states the size of the RAM on the cartridge: none
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True

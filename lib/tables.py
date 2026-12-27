@@ -81,6 +81,19 @@ def unchecked_index(before, kind):
     return source if source and not checked and doubled else None
 
 
+def doubt(hit, quiet_wraps, jumps):
+    """Why a hit is probably a false alarm, or None. `quiet_wraps`: how often the stack wraps with no presses at all;
+    `jumps`: the CPU addresses of the jumps that find() reports. Never for a hit that stopped the CPU or ran undocumented opcodes."""
+    if hit['jams'] or hit['undoc']:
+        return None
+    if hit['kind'] == 'stack' and quiet_wraps:
+        return 'the stack of this game also wraps when nobody presses anything'
+    from_rom = int(hit['from'], 16) >> 24 == 0
+    if hit['kind'] == 'romdata' and from_rom and all(abs(int(hit['fpc'], 16) - j) > 16 for j in jumps):
+        return "nothing bad follows: most likely the game's own code, which the listing does not know"
+    return None
+
+
 def who_sets(source, name):
     if PADS.search(name):
         return 'pads'
