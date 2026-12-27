@@ -110,12 +110,14 @@ def jsr_bug(g):
 # ---- probable false alarms
 
 def stack_real(g):
-    out = g.detective('scan', 'stack-bug', *SCAN)
+    g.detective('scan', 'stack-bug', *SCAN)
+    out = g.detective('show', 'stack-bug', '--all')  # it is seen often and does no harm, so the short list leaves it out
     g.check('a stack that wraps only with a press is a plain hit', ' stack: ' in out and 'false alarm' not in out, out)
 
 
 def stack_normal(g):
-    out = g.detective('scan', 'stack-fixed', *SCAN)
+    g.detective('scan', 'stack-fixed', *SCAN)
+    out = g.detective('show', 'stack-fixed', '--all')  # it is seen often and does no harm, so the short list leaves it out
     g.check('in a game that always wraps its stack the hit is kept, with a note', ' stack: ' in out and 'also wraps when nobody presses' in out, out)
 
 
