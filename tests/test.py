@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -242,9 +243,19 @@ def password_fixed(g):
     g.check('passwords is silent on the fixed game', tried and 'HIT' not in out, out)
 
 
+def movies(g):
+    path, key = os.path.join(g.tmp, 'two.bk2'), 'LogKey:#Reset|Power|'
+    for p in 'P1 ', 'P2 ':
+        key += '#' + ''.join(f'{p}{b}|' for b in ('Up', 'Down', 'Left', 'Right', 'Start', 'Select', 'B', 'A'))
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('Input Log.txt', f'[Input]\n{key}\n|..|.......A|U.....B.|\n|..|........|....S...|\n[/Input]\n')
+    pads = [listing.pads_of(m) for m, _ in listing.cdl.movie_steps(path)]
+    g.check('a .bk2 movie keeps both controllers', pads == [0x4880, 0x1000], str(pads))
+
+
 def main():
     jobs = int(os.environ.get('JOBS') or min(os.cpu_count() or 1, 6))
-    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, branch_fixed, branch_bug, mmc6_fixed, mmc6_bug, nina_fixed, nina_bug, maxi_fixed, maxi_bug, cnrom_fixed, cnrom_bug, stack_real, stack_normal, doubts, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
+    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, branch_fixed, branch_bug, mmc6_fixed, mmc6_bug, nina_fixed, nina_bug, maxi_fixed, maxi_bug, cnrom_fixed, cnrom_bug, stack_real, stack_normal, doubts, movies, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
              password_bug, password_fixed]
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(jobs) as pool:
         make_roms.main(tmp)
