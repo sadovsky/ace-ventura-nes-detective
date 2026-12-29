@@ -126,7 +126,7 @@ def branch_bug(g):
     g.check('the same game with a jump to RAM where that byte really leads is reported', there and ram, out)
 
 
-# ---- the core: four boards (patches/mmc6-and-nina.patch, maxi-15-reads.patch, cnrom-bus-conflicts.patch)
+# ---- the core: five boards (patches/mmc6-and-nina.patch, maxi-15-reads.patch, cnrom-bus-conflicts.patch, mmc2-sprite-order.patch)
 
 def mmc6_fixed(g):
     out = g.detective('scan', 'mmc6-fixed', *SCAN)
@@ -166,6 +166,16 @@ def cnrom_fixed(g):
 def cnrom_bug(g):
     out = g.detective('scan', 'cnrom-bug', *SCAN)
     g.check('the same game with a wrong comparison after the conflict is reported', 'goes to RAM $0300' in out, out)
+
+
+def mmc2_fixed(g):
+    out = g.detective('scan', 'mmc2-fixed', *SCAN)
+    g.check('no false hit from sprites fetched in the wrong order', 'No hits.' in out, out)
+
+
+def mmc2_bug(g):
+    out = g.detective('scan', 'mmc2-bug', *SCAN)
+    g.check('the same game with a wrong comparison after the sprites is reported', 'goes to RAM $0300' in out, out)
 
 
 # ---- probable false alarms
@@ -255,7 +265,7 @@ def movies(g):
 
 def main():
     jobs = int(os.environ.get('JOBS') or min(os.cpu_count() or 1, 6))
-    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, branch_fixed, branch_bug, mmc6_fixed, mmc6_bug, nina_fixed, nina_bug, maxi_fixed, maxi_bug, cnrom_fixed, cnrom_bug, stack_real, stack_normal, doubts, movies, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
+    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, branch_fixed, branch_bug, mmc6_fixed, mmc6_bug, nina_fixed, nina_bug, maxi_fixed, maxi_bug, cnrom_fixed, cnrom_bug, mmc2_fixed, mmc2_bug, stack_real, stack_normal, doubts, movies, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
              password_bug, password_fixed]
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(jobs) as pool:
         make_roms.main(tmp)
