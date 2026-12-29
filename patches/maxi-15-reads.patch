@@ -1,0 +1,21 @@
+multitap: Maxi 15 (mapper 234) switches banks on reads
+
+The register of this cartridge takes the value on the data bus at $FF80-$FF9F and $FFE8-$FFF7, also when the CPU
+only reads there. The menu does just that (LDA $FF80,X), so without this it never starts a game.
+
+Applies to multitap 3e1d42429752e7edb67941a6586e3a33f6d99f6b. Test: tests/maxi.s.
+
+--- a/core.h
++++ b/core.h
+@@ -107,6 +107,11 @@
+         if (s.prg_kind[i] == PAGE_ROM) {
+             u8 v = n.prg[s.prg_off[i] + (addr & 0x1FFF)];
+             c.open_bus = v;
++            if (addr >= 0xFF80 && n.c->mapper == 234) {  // Maxi 15 switches banks with the value that it reads there
++                s.cpu = c;
++                mapper_write(n, addr, v);
++                c = s.cpu;
++            }
+             return v;
+         }
+     }

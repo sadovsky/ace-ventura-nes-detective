@@ -1,0 +1,23 @@
+multitap: bus conflicts on CNROM where a game needs them
+
+On this board the program ROM drives the data bus while the CPU writes to it, so the CHR bank is the written value
+AND the byte at that address. Cybernoid relies on that; without it its tiles are garbled. The fix does it for headers
+that say so (mapper 3, NES 2.0 submapper 2) and for Cybernoid's checksum, and leaves all other games alone.
+
+Applies to multitap 3e1d42429752e7edb67941a6586e3a33f6d99f6b. Test: tests/cnrom.s.
+
+--- a/mapper.h
++++ b/mapper.h
+@@ -658,7 +658,11 @@
+     switch (id) {
+         case 1: case 105: mmc1_write(n, addr, v); break;
+         case 2: prg16(n, 0, v); break;
+-        case 3: chr8(n, v); break;
++        case 3:
++            // CNROM has bus conflicts; Cybernoid needs them (NES 2.0 submapper 2, or its checksum).
++            if (n.c->submapper == 2 || n.c->crc == 0xAC8DCDEAu) v &= bus_peek(n, addr);
++            chr8(n, v);
++            break;
+         case 4: case 118: case 119: case 206: mmc3_write(n, addr, v); break;
+         case 47:
+             if (addr < 0x8000) {

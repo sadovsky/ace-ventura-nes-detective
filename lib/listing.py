@@ -142,6 +142,9 @@ class Game:
         if mapper > 255:
             sys.exit(f'mapper {mapper} is not supported')
         head = bytes([0x4e, 0x45, 0x53, 0x1a, len(prg) // 16384, len(chr_) // 8192, flags | (mapper & 15) << 4, mapper & 0xf0]) + bytes(8)
+        old = self.rom['header']
+        if old[7] & 0x0c == 8 and (mapper, old[8] >> 4) in ((4, 1), (3, 2)):    # NES 2.0: an MMC6, or bus conflicts
+            head = head[:7] + bytes([head[7] | 8, old[8] & 0xf0]) + bytes(7)
         with open(self.file('game.nes'), 'wb') as f:
             f.write(head + prg + chr_)
         with open(self.file('game.marks'), 'wb') as f:

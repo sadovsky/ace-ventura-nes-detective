@@ -1,0 +1,54 @@
+multitap: the MMC6 board, and the write range of mappers 79 and 113
+
+StarTropics and StarTropics II sit on an MMC6, which shares mapper 4 with the MMC3. Its $A001 has other bits.
+Read as an MMC3 it write-protects the RAM on the cartridge, and both games hang at the start. The fix leaves
+the RAM open. The board's own switches and the 1 KB size of its RAM are still not modeled.
+
+The boards of mappers 79 and 113 listen only at $4100-$5FFF. The core also took writes to $8000 and up for
+bank switches. Deathbots writes to $8058, and with that it reset over and over.
+
+Applies to multitap 3e1d42429752e7edb67941a6586e3a33f6d99f6b. Tests: tests/mmc6.s, tests/nina.s.
+
+--- a/mapper.h
++++ b/mapper.h
+@@ -153,6 +153,23 @@
+ 
+ // ------------------------------------------- MMC3 and its close relatives
+ 
++// StarTropics and StarTropics II sit on the MMC6 board, which old headers also call mapper 4. Its $A001 has other bits than the
++// MMC3's: read as an MMC3 it write-protects the save RAM and both games hang at the start.
++inline bool is_mmc6(const CartInfo& c) {
++    if (c.mapper != 4) return false;
++    if (c.submapper == 1) return true;
++    switch (c.crc) {
++        case 0xE7B34C02u:
++        case 0x889129CBu:
++        case 0xD054FFB0u:
++        case 0x33751782u:
++        case 0x998422FCu:
++        case 0x12863318u:
++            return true;
++    }
++    return false;
++}
++
+ MT_COLD void mmc3_update(Nes& n) {
+     MapState& m = n.s->map;
+     u16 id = n.c->mapper;
+@@ -205,6 +222,7 @@
+         ram8(n, 0, 0, PAGE_NONE);
+     } else {
+         u8 p = m.reg[9];
++        if (is_mmc6(*n.c)) p = 0x80;  // left open; the board's own switches and its 1 KB mirrors are not modeled
+         ram8(n, 0, 0, (p & 0x80) ? ((p & 0x40) ? PAGE_RAM_RO : PAGE_RAM) : PAGE_NONE);
+     }
+ }
+@@ -632,6 +650,8 @@
+             case 79: case 113: if (addr < 0x4100 || addr >= 0x6000 || !(addr & 0x100)) return; break;
+             default: return;
+         }
++    } else if (id == 79 || id == 113) {
++        return;  // these boards only listen at $4100-$5FFF; Deathbots also writes to $8058
+     }
+     // Bank changes take effect from this dot on.
+     ppu_run_to(n, ppu_now(n));

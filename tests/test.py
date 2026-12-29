@@ -125,6 +125,48 @@ def branch_bug(g):
     g.check('the same game with a jump to RAM where that byte really leads is reported', there and ram, out)
 
 
+# ---- the core: four boards (patches/mmc6-and-nina.patch, maxi-15-reads.patch, cnrom-bus-conflicts.patch)
+
+def mmc6_fixed(g):
+    out = g.detective('scan', 'mmc6-fixed', *SCAN)
+    g.check('no false hit from an MMC6 taken for an MMC3', 'No hits.' in out, out)
+
+
+def mmc6_bug(g):
+    out = g.detective('scan', 'mmc6-bug', *SCAN)
+    g.check('the same game with a wrong comparison is reported', 'goes to RAM $0300' in out, out)
+
+
+def nina_fixed(g):
+    out = g.detective('scan', 'nina-fixed', *SCAN)
+    g.check('no false hit from a write that the NINA board ignores', 'No hits.' in out, out)
+
+
+def nina_bug(g):
+    out = g.detective('scan', 'nina-bug', *SCAN)
+    g.check('the same game with a real bank switch is reported', 'goes to RAM $0300' in out, out)
+
+
+def maxi_fixed(g):
+    out = g.detective('scan', 'maxi-fixed', *SCAN)
+    g.check('no false hit from a bank switch by reading', 'No hits.' in out, out)
+
+
+def maxi_bug(g):
+    out = g.detective('scan', 'maxi-bug', *SCAN)
+    g.check('the same game with a jump to RAM in both banks is reported', 'goes to RAM $0300' in out, out)
+
+
+def cnrom_fixed(g):
+    out = g.detective('scan', 'cnrom-fixed', *SCAN)
+    g.check('no false hit from a write with a bus conflict', 'No hits.' in out, out)
+
+
+def cnrom_bug(g):
+    out = g.detective('scan', 'cnrom-bug', *SCAN)
+    g.check('the same game with a wrong comparison after the conflict is reported', 'goes to RAM $0300' in out, out)
+
+
 # ---- probable false alarms
 
 def stack_real(g):
@@ -202,7 +244,7 @@ def password_fixed(g):
 
 def main():
     jobs = int(os.environ.get('JOBS') or min(os.cpu_count() or 1, 6))
-    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, branch_fixed, branch_bug, stack_real, stack_normal, doubts, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
+    tests = [jump_other_seed, jump_scan, jump_again, jump_fixed, irq_fixed, irq_bug, jsr_fixed, jsr_bug, branch_fixed, branch_bug, mmc6_fixed, mmc6_bug, nina_fixed, nina_bug, maxi_fixed, maxi_bug, cnrom_fixed, cnrom_bug, stack_real, stack_normal, doubts, cart_ram, cart_ram_off, cart_read, cart_read_off, cart_read_never,
              password_bug, password_fixed]
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(jobs) as pool:
         make_roms.main(tmp)

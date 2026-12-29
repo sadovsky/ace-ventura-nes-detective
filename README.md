@@ -126,7 +126,8 @@ The scanner is one part of the work. The whole flow:
 - **RAM at power-on** is all zeros here, or FCEUX's pattern after a movie. Real consoles have leftovers there, and some hits depend on them. Try both with `--ram-start`.
 - **RAM at $6000-$7FFF.** The core gives it to every cartridge, also to those that have none, and that can make a false hit; it happened to us. Some emulators do the same when they do not know a game. If the header does not promise such RAM, the scan plays each checked hit again without it and marks the hit as DOUBTFUL if the jump is gone. `--no-cart-ram` leaves that RAM out from the start.
 - **Boards.** Both rob and multitap have to know the cartridge's board. multitap plays mappers 0-5, 7-9, 11, 13, 34, 41, 47, 64, 66, 68, 69, 71, 79, 105, 113, 118, 119, 144, 158, 206, 228, 232, 234 and 241. A wrong header gives wrong results.
-- Only NTSC timing, two standard controllers, no Reset, no Zapper, no Power Pad. A normal controller cannot press opposite directions; check the pads in `replay` if that matters to you.
+- **No PAL mode.** Every game runs at NTSC speed. Games made only for PAL consoles can go wrong here, with a garbled picture or false hits: International Cricket does.
+- Only two standard controllers, no Reset, no Zapper, no Power Pad. A normal controller cannot press opposite directions; check the pads in `replay` if that matters to you.
 - Presses change once per frame. Tricks that change them within a frame are out of reach.
 - A bug that shows up in ordinary play or in your own scripts counts as normal and is not reported.
 - No Famicom Disk System games.
